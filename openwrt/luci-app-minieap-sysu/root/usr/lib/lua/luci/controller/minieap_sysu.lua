@@ -70,20 +70,30 @@ end
 -- Inherits the parent page's root login requirement. Stream a snapshot, not logread -f.
 function action_logs()
     local http = require "luci.http"
+    local model = require "luci.model.minieap_sysu"
+    local redact = http.formvalue("redact") == "1"
     http.header("Cache-Control", "no-store")
-    local pipe, err = require("luci.model.minieap_sysu").open_logs(true)
+    local pipe, err = model.open_logs(true)
     if not pipe then
         http.status(500, "Log read failed"); http.prepare_content("text/plain; charset=utf-8"); http.write(err); return
     end
+    local filename = redact and "minieap-authentication-redacted.log" or "minieap-authentication.log"
     http.prepare_content("text/plain; charset=utf-8")
-    http.header("Content-Disposition", 'attachment; filename="minieap-authentication.log"')
+    http.header("Content-Disposition", 'attachment; filename="' .. filename .. '"')
     http.header("X-Content-Type-Options", "nosniff")
-    local ok = pcall(function()
+    local cfg = redact and model.redaction_config() or nil
+    -- Do not wrap http.write() in pcall: LuCI's http.write() yields from the
+    -- request coroutine, which Lua 5.1 rejects across a C-call pcall boundary.
+    if redact then
+        for line in pipe:lines() do
+            http.write(model.redact_line(line, cfg) .. "\n")
+        end
+    else
         while true do
             local chunk = pipe:read(4096)
             if not chunk then break end
             http.write(chunk)
         end
-    end)
+    end
     pipe:close()
 end

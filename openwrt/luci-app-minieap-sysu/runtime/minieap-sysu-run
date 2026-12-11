@@ -18,7 +18,10 @@ auth_pid=
 monitor_pid=
 cleanup() {
     trap - EXIT INT TERM
-    [ -z "$auth_pid" ] || kill "$auth_pid" 2>/dev/null
+    if [ -n "$auth_pid" ]; then
+        kill "$auth_pid" 2>/dev/null
+        wait "$auth_pid" 2>/dev/null
+    fi
     [ -z "$monitor_pid" ] || kill "$monitor_pid" 2>/dev/null
     wait 2>/dev/null
     rm -f "$session_dir/output" "$session_dir/state.json" "$session_dir/state.json.tmp" "$session_dir/nic"

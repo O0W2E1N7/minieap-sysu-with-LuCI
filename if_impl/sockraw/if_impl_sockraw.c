@@ -7,10 +7,13 @@
 #include "logging.h"
 #include "misc.h"
 
+#include <errno.h>
 #include <netinet/in.h>
 #include <linux/if_ether.h> // ETH_ALEN
 #include <linux/if_packet.h>
 #include <net/if.h>
+#include <poll.h>
+#include <signal.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -19,7 +22,7 @@ typedef struct _if_impl_sockraw_priv {
     char ifname[IFNAMSIZ];
     int sockfd; /* Internal use */
     int if_index; /* Index of this interface */
-    int stop_flag; /* Set to break out of recv loop */
+    volatile sig_atomic_t stop_flag; /* Set to break out of recv loop */
     int promisc;
     short proto; /* Stored as host byte order */
     void (*handler)(ETH_EAP_FRAME* frame); /* Packet handler */
@@ -107,21 +110,49 @@ RESULT sockraw_start_capture(struct _if_impl* this) {
     uint8_t buf[FRAME_BUF_SIZE]; /* Max length of ethernet packet */
     int recvlen = 0;
     ETH_EAP_FRAME frame;
+    struct pollfd pfd;
 
     memset(buf, 0, FRAME_BUF_SIZE);
     frame.actual_len = 0;
     frame.buffer_len = FRAME_BUF_SIZE;
     frame.content = buf;
-    // TODO: will ctrl-c break recv first or call signal handler first?
-    while ((recvlen = recv(PRIV->sockfd, (void*)buf, 1512, 0)) > 0
-                && PRIV->stop_flag == 0) {
+    pfd.fd = PRIV->sockfd;
+    pfd.events = POLLIN;
+
+    while (PRIV->stop_flag == 0) {
+        int ready = poll(&pfd, 1, 500);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            continue;
+        }
+        if ((pfd.revents & POLLNVAL) != 0) {
+            break;
+        }
+        if ((pfd.revents & (POLLIN | POLLERR | POLLHUP)) == 0) {
+            continue;
+        }
+        recvlen = recv(PRIV->sockfd, (void*)buf, 1512, 0);
+        if (recvlen < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (recvlen == 0) {
+            break;
+        }
         frame.actual_len = recvlen;
         PRIV->handler(&frame);
         memset(buf, 0, 1512);
     }
 
     PRIV->stop_flag = 0;
-    return SUCCESS; /* No use if it's blocking... */
+    return SUCCESS;
 }
 
 RESULT sockraw_stop_capture(struct _if_impl* this) {

@@ -29,14 +29,24 @@ static PACKET_BUILDER* g_builder = NULL;
 /* Original MentoHUST flavor, with function name changed */
 static uint8_t* hash_md5_pwd(uint8_t id, const uint8_t *md5Seed, int seedLen, const char* password)
 {
-	uint8_t md5Src[80];
-	int md5Len = strlen(password);
+	uint8_t md5Src[1 + PASSWORD_MAX_LEN + MD5_CHALLENGE_DIGEST_SIZE + 64];
+	size_t pwdLen = strlen(password);
+	size_t sLen = seedLen > 0 ? (size_t)seedLen : 0;
+	if (sLen > sizeof(md5Src) - 1) {
+		sLen = sizeof(md5Src) - 1;
+	}
+	if (pwdLen > sizeof(md5Src) - 1 - sLen) {
+		pwdLen = sizeof(md5Src) - 1 - sLen;
+	}
 	md5Src[0] = id;
-	memcpy(md5Src + 1, password, md5Len);
-	md5Len++;
-	memcpy(md5Src + md5Len, md5Seed, seedLen);
-	md5Len += seedLen;
-	return ComputeHash(md5Src, md5Len);
+	memcpy(md5Src + 1, password, pwdLen);
+	memcpy(md5Src + 1 + pwdLen, md5Seed, sLen);
+	uint8_t* digest = ComputeHash(md5Src, (int)(1 + pwdLen + sLen));
+	volatile uint8_t* wipe = md5Src;
+	for (size_t i = 0; i < sizeof(md5Src); ++i) {
+		wipe[i] = 0;
+	}
+	return digest;
 }
 
 void builder_set_eth_field(struct _packet_builder* this, int field, const uint8_t* val) {

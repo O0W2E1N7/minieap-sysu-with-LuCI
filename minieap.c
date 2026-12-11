@@ -10,6 +10,7 @@
 #include "pid_lock.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <errno.h>
 #include <arpa/inet.h>
 #include <signal.h>
@@ -176,19 +177,31 @@ static void exit_handler() {
     close_log();
 }
 
-static void signal_handler(int signal) {
-    exit(0);
+static volatile sig_atomic_t g_stop_requested = 0;
+
+static void signal_handler(int signo) {
+    IF_IMPL* _if_impl;
+    (void)signo;
+    g_stop_requested = 1;
+    _if_impl = get_if_impl();
+    if (_if_impl != NULL && _if_impl->stop_capture != NULL) {
+        _if_impl->stop_capture(_if_impl);
+    }
 }
 
 /*
  * Detailed errors are printed where they happen, not here ...
  */
 int main(int argc, char* argv[]) {
+    struct sigaction sa;
     srand(time(0));
     atexit(exit_handler);
-	signal(SIGHUP, signal_handler);
-	signal(SIGINT, signal_handler);
-	signal(SIGTERM, signal_handler);
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = signal_handler;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGHUP, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
 
     if (IS_FAIL(init_cfg(argc, argv))) {
         return FAILURE;
@@ -214,7 +227,16 @@ int main(int argc, char* argv[]) {
 
     pid_lock_save_pid();
 
-    switch_to_state(EAP_STATE_PREPARING, NULL);
+    if (!g_stop_requested) {
+        switch_to_state(EAP_STATE_PREPARING, NULL);
+        if (g_stop_requested) {
+            signal(SIGHUP, SIG_IGN);
+            signal(SIGINT, SIG_IGN);
+            signal(SIGTERM, SIG_IGN);
+            sched_alarm_destroy();
+            eap_state_machine_logoff();
+        }
+    }
 
     return 0;
 }

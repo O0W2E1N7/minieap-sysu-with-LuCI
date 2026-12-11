@@ -1,7 +1,14 @@
 # 至善园 MiniEAP LuCI 校园网认证页面
 
-版本：1.6.1。为已有的 `minieap-sysu` 服务提供网页管理，适用于中山大学东校园至善园的部署方式。
+版本：1.7.0。为已有的 `minieap-sysu` 服务提供网页管理，也支持通过 `build_ipk.py` 生成包含认证程序与 LuCI 页面的 OpenWrt `.ipk` 一体安装包，适用于中山大学东校园至善园的部署方式。
 这是社区适配页面，并非锐捷、学校或 GL.iNet 官方插件。
+
+## v1.7.0 优雅下线、认证后 DHCP 续租、脱敏日志与 `.ipk` 打包
+
+- **退出/重启发送 `EAPOL-Logoff`**：认证程序收到 `SIGTERM`/`SIGINT`/`SIGHUP` 后不再直接强退，而是跳出抓包循环、取消挂起定时器并主动向 PAE 组播地址发送 `EAPOL-Logoff`；`minieap-sysu-run` 会先等待认证进程下线退出再关闭监控管道，减少重新认证时的旧会话残留。
+- **认证成功后按需触发 WAN DHCP 续租**：`minieap-sysu-monitor.lua` 在捕获到「认证成功」且匹配当前 `nic=` 的 DHCP 接口尚未拿到 IPv4 时，通过 `ubus` 自动触发 `renew`（或 `up`），若 5 秒后仍无 IPv4 则补触发一次；已有 IPv4 或静态接口不受影响。
+- **脱敏日志下载与 Lua 5.1 流式下载修复**：日志区新增「下载脱敏日志」（`/logs?redact=1`），流式替换已配置账号、密码、`password=`/`-p` 参数及 `DIAG` 十六进制诊断负载，方便分享排障；原有「下载全部认证日志」仍保留完整原始输出。同时修复 OpenWrt 21.02 Lua 5.1 下 `pcall` 包裹 `http.write()` 导致协程 yield 失败返回空文件的问题。
+- **安全与打包增强**：修复 `packet_builder.c` 中 `hash_md5_pwd()` 对 64 字节密码的 1 字节栈溢出隐患并清零内存中的密码；新增 `build_ipk.py` 无 SDK 生成标准 `opkg` `.ipk` 单包（保留现有 `/etc/minieap-sysu.conf` 配置）。
 
 v1.4.1 调整当前状态区域的排版：认证按钮间隔为 12px，按钮行与自动刷新行间隔为 20px，
 刷新行内各项间隔为 20px；窄屏自动换行。认证及配置保存逻辑与 v1.4.0 相同。
@@ -71,12 +78,10 @@ v1.6.0 的网卡扫描、分组与切换提示也已在同一设备实机验证�
 
 ## 认证程序修复（可选二进制）
 
-本目录的安装包只含页面与脚本，不含认证程序。仓库在 v1.5.2 另修了两个认证程序缺陷——
-失败重试定时器未取消导致的 30 秒循环、链接脚本缺少 `KEEP()` 导致的模块注册表被回收——
-并在 Releases 提供按本仓库源码构建的 aarch64 静态二进制 `minieap-sysu-aarch64-v1.6.1`。
+本目录的页面包只含页面与脚本，不含认证程序。仓库另在认证程序侧包含失败重试定时器修复、链接脚本 `KEEP()` 修复，以及 v1.7.0 新增的退出发送 `EAPOL-Logoff` 与 MD5 密码缓冲区边界修复，并在 Releases 提供按本仓库源码构建的 aarch64 静态二进制 `minieap-sysu-aarch64-v1.7.0` 与 OpenWrt 一体安装包 `minieap-sysu_1.7.0-1_aarch64_cortex-a53.ipk`。
 
-替换 `/usr/sbin/minieap-sysu` 前请先备份；停止服务后等待约 20 秒再启动，让交换机释放旧会话。
-完整步骤、校验值与回退方式见 [luci-v1.6.1 发布说明](https://github.com/O0W2E1N7/minieap-sysu-with-LuCI/releases/tag/luci-v1.6.1)。
+替换 `/usr/sbin/minieap-sysu` 前请先备份；从 v1.6.1 及更早无 Logoff 的旧版切换时，停止旧进程后可等待约 20 秒让交换机释放旧会话，升级到 v1.7.0 后再重启将自动发送下线报文。
+完整步骤、校验值与回退方式见 [luci-v1.7.0 发布说明](https://github.com/O0W2E1N7/minieap-sysu-with-LuCI/releases/tag/luci-v1.7.0)。
 页面不需要这个二进制也能正常工作，它只修认证程序侧的问题。
 
 ## 与已有 MiniEAP 软件包的区别
@@ -97,8 +102,8 @@ v1.6.0 起可在页面直接选择认证网卡，配置、启动脚本与状态�
 ## 安装页面
 
 两种方式任选其一：直接下载现成安装包，或从源码自行打包。现成包在
-[luci-v1.6.1](https://github.com/O0W2E1N7/minieap-sysu-with-LuCI/releases/tag/luci-v1.6.1)，下载
-`minieap-sysu-luci-v1.6.1.tar.gz` 及其同名 `.sha256` 文件后，跳过打包步骤，直接看下文“上传到路由器”（把命令里的路径换成下载的文件名）。
+[luci-v1.7.0](https://github.com/O0W2E1N7/minieap-sysu-with-LuCI/releases/tag/luci-v1.7.0)，下载
+`minieap-sysu-luci-v1.7.0.tar.gz` 及其同名 `.sha256` 文件后，跳过打包步骤，直接看下文“上传到路由器”（把命令里的路径换成下载的文件名）。如需一步安装认证程序与页面，可直接下载同 Release 下的 `minieap-sysu_1.7.0-1_aarch64_cortex-a53.ipk` 并用 `opkg install` 安装。
 
 从源码打包（Python 3）：
 
@@ -122,9 +127,9 @@ scp -O openwrt/luci-app-minieap-sysu/dist/minieap-sysu-luci.tar.gz \
 ```sh
 cd /tmp &&
 sha256sum -c minieap-sysu-luci.tar.gz.sha256 &&
-mkdir -p /tmp/minieap-luci-v1.6.1 &&
-tar -xzf /tmp/minieap-sysu-luci.tar.gz -C /tmp/minieap-luci-v1.6.1 &&
-sh /tmp/minieap-luci-v1.6.1/install.sh
+mkdir -p /tmp/minieap-luci-v1.7.0 &&
+tar -xzf /tmp/minieap-sysu-luci.tar.gz -C /tmp/minieap-luci-v1.7.0 &&
+sh /tmp/minieap-luci-v1.7.0/install.sh
 ```
 
 安装脚本校验包内文件，备份旧版页面与启动脚本，安装页面、连接状态记录模块和启动脚本，并清除 LuCI 临时编译缓存。
@@ -156,7 +161,7 @@ sh /tmp/minieap-luci-v1.6.1/install.sh
 ## 尚未配置服务时
 
 先按仓库根目录说明，为设备编译并验证 MiniEAP 可执行文件——也可以直接使用 Releases 里
-已修复的 `minieap-sysu-aarch64-v1.6.1`。确认网卡配置与上文说明一致，并停止其他认证客户端。
+已修复的 `minieap-sysu-aarch64-v1.7.0`，或直接安装 `minieap-sysu_1.7.0-1_aarch64_cortex-a53.ipk`。确认网卡配置与上文说明一致，并停止其他认证客户端。
 下面操作只适用于首次部署，已有可用配置时不要覆盖。
 
 将可执行文件传至 `/tmp/minieap`，将本目录的 `runtime/` 传至 `/tmp/minieap-runtime/`。
@@ -199,6 +204,19 @@ fi
 - 停止认证程序不保证服务器立刻释放在线会话。如提示账号同时在线数量超限，先让原有设备
   通过认证客户端主动下线，必要时通过校园网管理渠道清理残留会话。
 
+### 生成 OpenWrt `.ipk` 一体包（首次安装一步到位）
+
+将编译好的静态二进制传给 `build_ipk.py`（无需完整 OpenWrt SDK）：
+
+```sh
+python3 openwrt/luci-app-minieap-sysu/build_ipk.py \
+  --binary /path/to/minieap-sysu-aarch64 \
+  --arch aarch64_cortex-a53 \
+  --version 1.7.0
+```
+
+产物输出到 `openwrt/luci-app-minieap-sysu/dist/minieap-sysu_1.7.0-1_aarch64_cortex-a53.ipk` 及同名 `.sha256`。上传到路由器后可直接用 `opkg install /tmp/minieap-sysu_1.7.0-1_aarch64_cortex-a53.ipk` 安装或升级（`/etc/minieap-sysu.conf` 已标记为 `conffiles`，升级保留已有账号配置）。
+
 ## 开发验证
 
 在 Linux / WSL、Lua 5.1、Python 3 和 Node.js 环境，从仓库根目录运行：
@@ -209,6 +227,7 @@ lua5.1 openwrt/luci-app-minieap-sysu/tests/test_monitor.lua openwrt/luci-app-min
 node openwrt/luci-app-minieap-sysu/tests/test_page.js
 python3 openwrt/luci-app-minieap-sysu/tests/test_cache_cleanup.py
 python3 openwrt/luci-app-minieap-sysu/tests/test_runner.py
+python3 openwrt/luci-app-minieap-sysu/tests/test_ipk.py
 sh -n openwrt/luci-app-minieap-sysu/install.sh
 python3 openwrt/luci-app-minieap-sysu/build_bundle.py
 ```

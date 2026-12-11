@@ -100,6 +100,18 @@ void eap_state_machine_destroy() {
     free_frame(&PRIV->last_recv_frame);
 }
 
+static RESULT state_mach_send_eapol_simple(EAPOL_TYPE eapol_type);
+
+RESULT eap_state_machine_logoff() {
+    IF_IMPL* _if_impl = get_if_impl();
+    if (PRIV->packet_builder == NULL || _if_impl == NULL) {
+        return SUCCESS;
+    }
+    eap_state_machine_reset();
+    PR_INFO("正在发送下线报文");
+    return state_mach_send_eapol_simple(EAPOL_LOGOFF);
+}
+
 static inline void set_outgoing_eth_fields(PACKET_BUILDER* builder) {
     builder->set_eth_field(builder, FIELD_DST_MAC, PRIV->server_mac);
     builder->set_eth_field(builder, FIELD_SRC_MAC, PRIV->local_mac);

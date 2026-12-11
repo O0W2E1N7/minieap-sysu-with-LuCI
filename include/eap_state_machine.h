@@ -95,5 +95,10 @@ RESULT switch_to_state(EAP_STATE state, ETH_EAP_FRAME* frame);
  */
 void eap_state_machine_recv_handler(ETH_EAP_FRAME* frame);
 
+/*
+ * Send EAPOL-Logoff and cancel pending timers during graceful shutdown
+ */
+RESULT eap_state_machine_logoff();
+
 #endif
 

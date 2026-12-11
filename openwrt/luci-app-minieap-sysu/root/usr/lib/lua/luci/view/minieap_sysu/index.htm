@@ -72,7 +72,7 @@
    local url = require("luci.dispatcher").build_url("admin", "services", "minieap_sysu") %>
 <div class="cbi-map" id="campus-page" data-status-url="<%=url%>/status">
   <h2>校园网认证</h2>
-  <div class="cbi-map-descr">中山大学东校园 · 至善园 · MiniEAP · 页面 v1.6.1</div>
+  <div class="cbi-map-descr">中山大学东校园 · 至善园 · MiniEAP · 页面 v1.7.0</div>
   <div id="campus-alerts" class="campus-alerts">
     <% if message then %>
     <div id="campus-success" class="alert-message success campus-alert" role="status" data-autodismiss="6000"><span class="campus-alert-text"><%=esc(message)%></span><a class="campus-alert-link" href="#campus-logs">查看日志 ↓</a><button type="button" class="campus-dismiss" data-dismiss="campus-success" aria-label="关闭提示">×</button></div>
@@ -174,6 +174,7 @@
     <legend>最近认证日志</legend>
     <p class="campus-refresh-row">最近 200 条认证日志
       <label class="campus-fold-row"><input type="checkbox" id="campus-fold" checked="checked" /> 折叠重复日志</label>
+      <a class="cbi-button" href="<%=url%>/logs?redact=1" download="minieap-authentication-redacted.log">下载脱敏日志</a>
       <a class="cbi-button" href="<%=url%>/logs" download="minieap-authentication.log">下载全部认证日志</a>
     </p>
     <p id="campus-log-message"><%=esc(logs_message or "")%></p>

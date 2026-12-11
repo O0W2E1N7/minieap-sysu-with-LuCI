@@ -296,6 +296,55 @@ function M.logs()
     return table.concat(lines, "\n"), #lines == 0 and "暂无认证日志。" or nil
 end
 
+local function replace_literal(text, needle, replacement)
+    if type(needle) ~= "string" or needle == "" then return text end
+    local out, pos = {}, 1
+    while true do
+        local s, e = text:find(needle, pos, true)
+        if not s then
+            out[#out + 1] = text:sub(pos)
+            break
+        end
+        out[#out + 1] = text:sub(pos, s - 1)
+        out[#out + 1] = replacement
+        pos = e + 1
+    end
+    return table.concat(out)
+end
+
+function M.redaction_config()
+    local cfg = read_config()
+    return cfg or {}
+end
+
+function M.redact_line(line, cfg)
+    if type(line) ~= "string" or line == "" then return "" end
+    local out = line
+    if type(cfg) == "table" then
+        local secrets = {}
+        if type(cfg.password) == "string" and cfg.password ~= "" then
+            secrets[#secrets + 1] = {value = cfg.password, mask = "[已隐藏密码]"}
+        end
+        if type(cfg.username) == "string" and cfg.username ~= "" then
+            secrets[#secrets + 1] = {value = cfg.username, mask = "[已隐藏账号]"}
+        end
+        table.sort(secrets, function(a, b) return #a.value > #b.value end)
+        for _, item in ipairs(secrets) do
+            out = replace_literal(out, item.value, item.mask)
+        end
+    end
+    out = out:gsub("([%s;,])password=[^%s,;]+", "%1password=[已隐藏密码]")
+    out = out:gsub("^password=[^%s,;]+", "password=[已隐藏密码]")
+    out = out:gsub("([%s;,])username=[^%s,;]+", "%1username=[已隐藏账号]")
+    out = out:gsub("^username=[^%s,;]+", "username=[已隐藏账号]")
+    out = out:gsub("(%s%-p%s+)%S+", "%1[已隐藏密码]")
+    out = out:gsub("(%s%-%-password[=%s]+)%S+", "%1[已隐藏密码]")
+    out = out:gsub("(%s%-u%s+)%S+", "%1[已隐藏账号]")
+    out = out:gsub("(%s%-%-username[=%s]+)%S+", "%1[已隐藏账号]")
+    out = out:gsub("DIAG[^\r\n]*", "DIAG [已隐藏诊断负载]")
+    return out
+end
+
 -- Session-bound, single-use tickets in RAM prevent retries/back-button replay.
 -- A kernel lock serializes all mutations across uhttpd workers and releases on exit.
 local tickets = "/tmp/minieap-sysu-luci"

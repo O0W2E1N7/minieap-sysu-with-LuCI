@@ -304,6 +304,12 @@ void free_config() {
     list_destroy(&g_prog_config.packet_plugin_list, FALSE);
 
     chk_free((void**)&g_eap_config.username);
+    if (g_eap_config.password != NULL) {
+        volatile char* p = g_eap_config.password;
+        while (*p != '\0') {
+            *p++ = '\0';
+        }
+    }
     chk_free((void**)&g_eap_config.password);
 
     chk_free((void**)&g_proxy_config.lan_ifname);

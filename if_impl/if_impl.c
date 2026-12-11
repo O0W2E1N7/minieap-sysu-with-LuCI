@@ -60,6 +60,7 @@ static void free_one_impl(void* impl, void* unused) {
  * Destroy everything in the list, and the list itself
  */
 void free_if_impl() {
+    g_selected_impl = NULL;
     list_traverse(g_if_impl_list, free_one_impl, NULL);
     list_destroy(&g_if_impl_list, FALSE);
 }

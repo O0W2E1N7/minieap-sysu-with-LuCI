@@ -279,6 +279,49 @@ assert(table.concat(download) == table.concat(loglines, "\n") .. "\n")
 assert(headers["Content-Disposition"]:find("attachment", 1, true) and pipe_closed)
 assert(headers["Cache-Control"] == "no-store")
 
+-- Redacted log download masks configured credentials (including pattern metacharacters),
+-- generic key/flag secrets and DIAG payload lines, while keeping regular messages intact.
+reset()
+loglines = {
+    "minieap-sysu: user=old-user pass=old$!#='\\pass ok",
+    "minieap-sysu: password=other-pass username=other-user -p flagpass --password=eqpass",
+    "minieap-sysu: DIAG hex=deadbeef010203",
+    "minieap-sysu: [2026/12/11 11:00:00][I] 认证成功"
+}
+download = {}
+posted = {redact = "1"}
+ctrl.action_logs()
+local redacted = table.concat(download)
+assert(headers["Content-Disposition"]:find("minieap-authentication-redacted.log", 1, true) and pipe_closed)
+assert(not redacted:find("old$!#='\\pass", 1, true), "configured password must be redacted")
+assert(not redacted:find("old-user", 1, true), "configured username must be redacted")
+assert(not redacted:find("other-pass", 1, true) and not redacted:find("flagpass", 1, true) and not redacted:find("eqpass", 1, true))
+assert(not redacted:find("other-user", 1, true))
+assert(not redacted:find("deadbeef010203", 1, true), "DIAG hex payload must be redacted")
+assert(redacted:find("[已隐藏密码]", 1, true) and redacted:find("[已隐藏账号]", 1, true))
+assert(redacted:find("DIAG [已隐藏诊断负载]", 1, true))
+assert(redacted:find("认证成功", 1, true), "normal authentication log preserved")
+-- Overlap case: password containing username must mask as password, not partial username.
+local overlap = model.redact_line("auth myuser123 and myuser", {username = "myuser", password = "myuser123"})
+assert(overlap == "auth [已隐藏密码] and [已隐藏账号]", "longer secret masked first")
+
+-- Regression test for Lua 5.1 LuCI: http.write() yields from a coroutine and must not be wrapped in pcall.
+local orig_write = package.loaded["luci.http"].write
+package.loaded["luci.http"].write = function(chunk) coroutine.yield(chunk) end
+for _, query in ipairs({{}, {redact = "1"}}) do
+    posted = query
+    local streamed = {}
+    local co = coroutine.create(function() ctrl.action_logs() end)
+    while coroutine.status(co) ~= "dead" do
+        local ok_co, chunk = coroutine.resume(co)
+        assert(ok_co, "action_logs must yield cleanly in Lua 5.1: " .. tostring(chunk))
+        if chunk then streamed[#streamed + 1] = chunk end
+    end
+    assert(#table.concat(streamed) > 0 and pipe_closed, "yielding log download produced empty output")
+end
+package.loaded["luci.http"].write = orig_write
+posted = {}
+
 -- Execute the Lua template fragments and check escaping and password omission.
 local f = assert(io.open(base .. "/root/usr/lib/lua/luci/view/minieap_sysu/index.htm"))
 local template = f:read("*a"); f:close()
@@ -320,6 +363,7 @@ assert(html:find(">eth0 · 物理 · 192.0.2.10/24<", 1, true), "compact interfa
 assert(html:find('data-detail="eth0 · 物理 · 已连接 · 192.0.2.10/24 · aa:bb:cc:dd:ee:ff"', 1, true))
 assert(html:find("需重新认证后生效", 1, true) and html:find("eth1", 1, true))
 assert(html:find("2001:db8::1/64\n2001:db8::2/64", 1, true) and html:find("fe80::1", 1, true))
+assert(html:find("/logs?redact=1", 1, true) and html:find("下载脱敏日志", 1, true))
 -- A saved interface change stays flagged until the running instance restarts.
 reset(); running = true
 ifaces.eth1 = {device = true}
